@@ -33,6 +33,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          node --check app.js
+          node --check sw.js
           mkdir -p _site
           for file in index.html style.css app.js manifest.webmanifest sw.js; do
             test -s "$file"
