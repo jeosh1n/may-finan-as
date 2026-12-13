@@ -341,7 +341,7 @@ function clickable(el,action,label){
 }
 function cardArea(el,action){
  if(!el)return;el.classList.add('clickable-area');
- el.addEventListener('click',e=>{if(e.target.closest('button,a,input,select,textarea,label,[role="button"]'))return;action()});
+ el.addEventListener('click',e=>{if(e.target.closest('button,a,input,select,textarea,label,[role="button"]'))return;e.stopPropagation();action()});
 }
 function bindFinancialNavigation(){
  for(const [id,dest,label] of [['income','income','entradas'],['expense','expense','despesas'],['paidTotal','paid','despesas pagas'],['pendingTotal','pending','despesas a pagar']])clickable($(id).closest('.metric'),()=>setLedgerFilter(dest),'Ver '+label);
