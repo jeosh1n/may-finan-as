@@ -1,0 +1,57 @@
+name: Publicar Mayfinanças (HTML estático)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Baixar arquivos do aplicativo
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configurar GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Conferir e preparar arquivos estáticos
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p _site
+          for file in index.html style.css app.js manifest.webmanifest sw.js; do
+            test -s "$file"
+            cp "$file" _site/
+          done
+          for file in pandinha.jpg icon-180.png icon-192.png icon-512.png; do
+            test -s "icons/$file"
+          done
+          cp -R icons _site/
+          touch _site/.nojekyll
+          grep -q 'src="data:image/jpeg;base64,' _site/index.html
+          grep -q 'class="voxel-backdrop"' _site/index.html
+          echo "Arquivos estáticos e imagens conferidos."
+
+      - name: Enviar site estático
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+      - name: Publicar no GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
