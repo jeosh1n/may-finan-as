@@ -26,8 +26,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Configurar GitHub Pages
+      # Site estático não depende dos metadados desta etapa.
+      - name: Configurar GitHub Pages (metadados opcionais)
         uses: actions/configure-pages@v5
+        continue-on-error: true
 
       - name: Conferir e preparar arquivos estáticos
         shell: bash
