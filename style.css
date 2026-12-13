@@ -31,3 +31,6 @@ body{position:relative;isolation:isolate;min-height:100vh}.shell{max-width:520px
 @media(max-width:360px){.shell{padding-inline:11px}.topbar{gap:5px}.topbar .mascot{width:39px;height:39px}.topbar h1{font-size:17px}.theme-btn{width:32px;min-height:34px}.brand p{font-size:8px}.quick-icon{width:43px;height:43px}.metric{padding:10px}.metric strong{font-size:17px}.chart-wrap{gap:7px}.chart-row{font-size:10px}}
 @media(min-width:850px){.voxel-backdrop{top:95px;right:max(25px,calc((100vw - 900px)/2));width:260px;opacity:.23}}
 @media(prefers-reduced-motion:reduce){.progress span{transition:none}}
+
+/* 4.0.1: acesso direto à edição e exclusão de lançamentos */
+.entry-open{width:100%;background:none;border:0;padding:0;text-align:left;color:var(--ink);cursor:pointer}.entry-open .entry-name,.entry-open .entry-meta{display:block}.entry-open:focus-visible,.delete-entry:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.delete-entry{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:12px;background:var(--pink);color:var(--pink-ink);border:1px solid var(--line);min-height:46px}.delete-entry:hover{filter:brightness(.97)}

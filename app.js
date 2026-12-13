@@ -307,12 +307,13 @@ function render() {
         const overdue = x.kind === 'expense' && !x.paid && x.date < today();
         const row = create('article', 'entry' + (biggest.has(x.id) ? ' big' : ''));
         row.dataset.id = x.id;
-        const head = create('div', 'entry-main');
-        const ico = create('div', `entry-icon ${x.kind}`, V4.categoryIcons[x.category] || (x.kind === 'income' ? '↙' : '↗'));
+        const head = button('', () => openEdit(x), 'entry-main entry-open');
+        head.setAttribute('aria-label', `Abrir ${x.kind === 'income' ? 'entrada' : 'despesa'}: ${x.title}`);
+        const ico = create('span', `entry-icon ${x.kind}`, V4.categoryIcons[x.category] || (x.kind === 'income' ? '↙' : '↗'));
         ico.setAttribute('aria-hidden', 'true');
-        const info = create('div', 'entry-info');
-        info.append(create('div', 'entry-name', x.title), create('div', 'entry-meta', `${x.date.split('-').reverse().join('/')} · ${x.category} · ${x.repeat === 'monthly' ? 'Mensal' : x.repeat === 'installments' ? `Parcela ${x.part} de ${x.installments}` : 'Único'}`));
-        const amount = create('div', `entry-amount ${x.kind}-text`, `${x.kind === 'income' ? '+' : '−'} ${money(x.cents)}`);
+        const info = create('span', 'entry-info');
+        info.append(create('span', 'entry-name', x.title), create('span', 'entry-meta', `${x.date.split('-').reverse().join('/')} · ${x.category} · ${x.repeat === 'monthly' ? 'Mensal' : x.repeat === 'installments' ? `Parcela ${x.part} de ${x.installments}` : 'Único'}`));
+        const amount = create('span', `entry-amount ${x.kind}-text`, `${x.kind === 'income' ? '+' : '−'} ${money(x.cents)}`);
         head.append(ico, info, amount);
         row.append(head);
         if (x.notes)
@@ -341,15 +342,15 @@ function togglePaid(x) { const n = clone(); const s = n.series.find(s => s.id ==
     return; s.changes[x.month] = { ...s.changes[x.month], paid: !x.paid }; commit(n, x.paid ? 'Status desmarcado neste mês.' : 'Status registrado somente neste mês.'); }
 function showInfo(title, msg, confirm, label = 'Confirmar', scope = false) { $('deleteScope').hidden = !scope; const first = document.querySelector('input[name=deleteScope][value=one]'); if (first)
     first.checked = true; $('infoTitle').textContent = title; $('infoText').textContent = msg; const b = $('infoConfirm'); b.hidden = !confirm; b.textContent = label; b.onclick = () => { $('infoDialog').close(); confirm?.(); }; $('infoDialog').showModal(); }
-function remove(x) { showInfo('Excluir lançamento?', `Excluir “${x.title}” de ${x.month.split('-').reverse().join('/')}? Confira quais meses serão afetados.`, () => { const n = clone(); const s = n.series.find(s => s.id === x.id); if (!s)
+function remove(x, afterDelete) { showInfo(x.kind === 'income' ? 'Excluir entrada?' : 'Excluir despesa?', `Excluir “${x.title}” de ${x.month.split('-').reverse().join('/')}? Confira quais meses serão afetados.`, () => { const n = clone(); const s = n.series.find(s => s.id === x.id); if (!s)
     return; const scope = selectedScope('deleteScope'); if (s.repeat === 'once' || scope === 'all')
     n.series = n.series.filter(y => y.id !== x.id);
 else
-    addRule(s, x.month, scope, { deleted: true }); commit(n, scope === 'one' || s.repeat === 'once' ? 'Lançamento excluído somente deste mês.' : 'Lançamentos excluídos no período escolhido.'); }, 'Excluir', x.repeat !== 'once'); }
-function resetForm() { $('entryForm').reset(); $('entryCategory').value='Sem categoria'; $('formError').hidden = true; $('editScope').hidden = true; $('repeatFields').hidden = false; $('installmentField').hidden = true; const d = $('date'); d.min = '1900-01-01'; d.max = '9999-12-31'; d.value = dateInMonth(current, +today().slice(8)); $('amountLabel').firstChild.textContent = 'Valor (R$)'; }
+    addRule(s, x.month, scope, { deleted: true }); if (commit(n, scope === 'one' || s.repeat === 'once' ? 'Lançamento excluído somente deste mês.' : 'Lançamentos excluídos no período escolhido.')) afterDelete?.(); }, 'Excluir', x.repeat !== 'once'); }
+function resetForm() { $('entryForm').reset(); $('deleteEntry').hidden = true; $('entryCategory').value='Sem categoria'; $('formError').hidden = true; $('editScope').hidden = true; $('repeatFields').hidden = false; $('installmentField').hidden = true; const d = $('date'); d.min = '1900-01-01'; d.max = '9999-12-31'; d.value = dateInMonth(current, +today().slice(8)); $('amountLabel').firstChild.textContent = 'Valor (R$)'; }
 let formKind = 'expense';
 function openNew(k) { editing = null; formKind = k; resetForm(); $('formTitle').textContent = k === 'income' ? 'Nova entrada' : 'Nova saída'; $('entryDialog').showModal(); $('title').focus(); }
-function openEdit(x) { editing = x; formKind = x.kind; resetForm(); $('formTitle').textContent = 'Editar lançamento'; $('editScope').hidden = x.repeat === 'once'; $('repeatFields').hidden = true; $('title').value = x.title; $('amount').value = editMoney(x.cents); $('date').value = x.date; $('notes').value = x.notes; $('entryCategory').value=x.category; if (x.repeat !== 'once') {
+function openEdit(x) { editing = x; formKind = x.kind; resetForm(); $('deleteEntry').hidden = false; $('deleteEntryLabel').textContent = x.kind === 'income' ? 'Excluir entrada' : 'Excluir despesa'; $('formTitle').textContent = 'Editar lançamento'; $('editScope').hidden = x.repeat === 'once'; $('repeatFields').hidden = true; $('title').value = x.title; $('amount').value = editMoney(x.cents); $('date').value = x.date; $('notes').value = x.notes; $('entryCategory').value=x.category; if (x.repeat !== 'once') {
     const d = $('date');
     d.min = x.month + '-01';
     d.max = dateInMonth(x.month, 31);
@@ -403,6 +404,11 @@ $('repeat').onchange = () => { const p = $('repeat').value === 'installments'; $
 $('newIncome').onclick = () => openNew('income');
 $('newExpense').onclick = () => openNew('expense');
 $('closeDialog').onclick = $('cancel').onclick = () => $('entryDialog').close();
+$('deleteEntry').onclick = () => {
+    if (!editing || !$('entryDialog').open) return;
+    const x = editing;
+    remove(x, () => { editing = null; $('entryDialog').close(); });
+};
 $('closeInfo').onclick = $('infoCancel').onclick = () => $('infoDialog').close();
 function setTheme(t){const n=clone();n.theme=t==='auto'?(window.matchMedia?.('(prefers-color-scheme: dark)').matches?'dark':'light'):t;n.v4={...prefs(n),themeMode:t};commit(n)}
 $('theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
