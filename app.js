@@ -393,63 +393,184 @@ function remove(x, afterDelete) { showInfo(x.kind === 'income' ? 'Excluir entrad
     n.series = n.series.filter(y => y.id !== x.id);
 else
     addRule(s, x.month, scope, { deleted: true }); if (commit(n, scope === 'one' || s.repeat === 'once' ? 'Lançamento excluído somente deste mês.' : 'Lançamentos excluídos no período escolhido.')) afterDelete?.(); }, 'Excluir', x.repeat !== 'once'); }
-function resetForm() { $('entryForm').reset(); refreshMoneyPreview('amount'); $('deleteEntry').hidden = true; $('entryCategory').value='Sem categoria'; $('formError').hidden = true; $('editScope').hidden = true; $('repeatFields').hidden = false; $('installmentField').hidden = true; const d = $('date'); d.min = '1900-01-01'; d.max = '9999-12-31'; d.value = dateInMonth(current, +today().slice(8)); $('amountLabel').firstChild.textContent = 'Valor (R$)'; }
-let formKind = 'expense';
-function openNew(k) { editing = null; formKind = k; resetForm(); $('formTitle').textContent = k === 'income' ? 'Nova entrada' : 'Nova saída'; $('entryDialog').showModal(); $('title').focus(); }
-function openEdit(x) { editing = x; formKind = x.kind; resetForm(); $('deleteEntry').hidden = false; $('deleteEntryLabel').textContent = x.kind === 'income' ? 'Excluir entrada' : 'Excluir despesa'; $('formTitle').textContent = 'Editar lançamento'; $('editScope').hidden = x.repeat === 'once'; $('repeatFields').hidden = true; $('title').value = x.title; $('amount').value = editMoney(x.cents); refreshMoneyPreview('amount'); $('date').value = x.date; $('notes').value = x.notes; $('entryCategory').value=x.category; if (x.repeat !== 'once') {
-    const d = $('date');
-    d.min = x.month + '-01';
-    d.max = dateInMonth(x.month, 31);
-} if (x.repeat === 'installments')
-    $('amountLabel').firstChild.textContent = 'Valor desta parcela (R$)'; $('entryDialog').showModal(); }
-function errorForm(t) { $('formError').textContent = t; $('formError').hidden = false; }
-$('entryForm').addEventListener('submit', ev => { ev.preventDefault(); const title = $('title').value.trim(), cents = parseMoney($('amount').value), date = $('date').value, notes = $('notes').value.trim(), category=$('entryCategory').value, repeat = $('repeat').value, installments = repeat === 'installments' ? Number($('installments').value) : 1; if (!Number.isSafeInteger(cents)) { errorForm(MONEY_ERROR); return; }
-if (!title || !validDate(date) || !CATEGORIES.includes(category)) {
-    errorForm('Preencha descrição, categoria e data válida.');
-    return;
-} const n = clone(); if (editing) {
-    const s = n.series.find(s => s.id === editing.id);
-    if (!s) {
-        errorForm('Lançamento não encontrado.');
-        return;
-    }
-    if (s.repeat === 'once') {
-        const paid = editing.paid;
-        s.title = title;
-        s.cents = cents;
-        s.date = date;
-        s.notes = notes;
-        s.category=category; s.categoryRules=[];
-        s.changes = paid ? { [ym(date)]: { paid: true } } : {};
-    }
-    else {
-        if (ym(date) !== editing.month) {
-            errorForm('Para uma repetição, a data deve permanecer no mês selecionado.');
-            return;
+// Structural edits build a replacement schedule using the existing v2 format.
+function structuralEdit(x, form) {
+    return !!x && (form.kind !== x.kind || form.repeat !== x.repeat ||
+      (form.repeat === 'installments' && form.installments !== x.installments) ||
+      (x.repeat !== 'once' && validDate(form.date) && ym(form.date) !== x.month));
+}
+function scheduleContains(start, repeat, installments, month) {
+    if (!validDate(start) || !validMonth(month)) return false;
+    const diff = monthIndex(month) - monthIndex(ym(start));
+    return diff >= 0 && (repeat === 'monthly' || (repeat === 'once' ? diff === 0 : Number.isInteger(installments) && diff < installments));
+}
+function buildScheduleEdit(next, x, form, scope, freshId) {
+    const old = x ? next.series.find(s => s.id === x.id) : null;
+    if (x && !old) throw Error('Lançamento não encontrado.');
+    const structural = structuralEdit(x, form);
+    const total = form.repeat === 'installments' && (!x || structural) && form.mode === 'per' ? form.cents * form.installments : form.cents;
+    if (!Number.isSafeInteger(total) || total <= 0 || total > 999999999999) throw Error('O valor total ultrapassa o limite permitido.');
+    if (form.repeat === 'installments' && (!Number.isInteger(form.installments) || form.installments < 2 || form.installments > 360)) throw Error('Informe de 2 a 360 parcelas.');
+    if (form.repeat === 'installments' && (!x || structural) && total < form.installments) throw Error('Cada parcela deve ter pelo menos R$ 0,01.');
+    if (form.repeat === 'installments' && (!x || structural) && monthIndex(ym(form.date)) + form.installments - 1 > monthIndex('9999-12')) throw Error('A data da última parcela ultrapassa o limite.');
+    if (!structural && old) {
+        if (old.repeat === 'once') {
+            old.title = form.title; old.cents = form.cents; old.date = form.date; old.notes = form.notes; old.category = form.category; old.categoryRules = [];
+            old.changes = form.paid ? {[ym(form.date)]:{paid:true}} : {};
+        } else {
+            addRule(old,x.month,scope,{title:form.title,cents:form.cents,day:+form.date.slice(8),notes:form.notes});
+            setCategoryRule(old,x.month,scope,form.category);
+            old.changes[x.month] = {...old.changes[x.month],paid:form.paid};
         }
-        addRule(s, editing.month, selectedScope('editScope'), { title, cents, day: +date.slice(8), notes });
-        setCategoryRule(s, editing.month, selectedScope('editScope'), category);
+        return {structural:false,removedPaid:0,keptPaid:0};
+    }
+    const from = ym(form.date);
+    const future = !!old && old.repeat !== 'once' && scope === 'future';
+    if (old && old.repeat !== 'once' && !['future','all'].includes(scope)) throw Error('Escolha este mês e os próximos ou todos os meses.');
+    if (future && from < x.month) throw Error('Para preservar os meses anteriores, a nova data deve ser deste mês ou posterior.');
+    const keepOld = future && x.month > ym(old.date);
+    const newSeries = {id:old&&!keepOld?old.id:freshId,kind:form.kind,title:form.title,cents:total,date:form.date,notes:form.notes,category:form.category,repeat:form.repeat,installments:form.installments,changes:{}};
+    let removedPaid=0,keptPaid=0;
+    if (old && old.repeat !== 'once') {
+        // Payment flags belong to actual calendar months, not installment numbers.
+        // Excluded months are not treated as payments; earlier history stays intact.
+        for (const [m,c] of Object.entries(old.changes)) {
+            if (!c.paid || (future && m < x.month) || !occurrence(old,m)?.paid) continue;
+            if (scheduleContains(form.date,form.repeat,form.installments,m)) {
+                newSeries.changes[m]={paid:true}; keptPaid++;
+            } else removedPaid++;
+        }
+        if (scheduleContains(form.date,form.repeat,form.installments,x.month)) {
+            newSeries.changes[x.month]={...newSeries.changes[x.month],paid:form.paid};
+        }
+    } else if (form.paid) {
+        newSeries.changes[from]={paid:true};
+    }
+    if (old) {
+        if (keepOld) {
+            addRule(old,x.month,'future',{deleted:true});
+            next.series.push(newSeries);
+        } else {
+            next.series[next.series.indexOf(old)]=newSeries;
+        }
+    } else {
+        next.series.push(newSeries);
+    }
+    return {structural,removedPaid,keptPaid,total,from,keepOld};
+}
+function entryValues() {
+    const repeat=$('repeat').value;
+    return {kind:$('entryKind').value,title:$('title').value.trim(),cents:parseMoney($('amount').value),
+        date:$('date').value,notes:$('notes').value.trim(),category:$('entryCategory').value,
+        repeat,installments:repeat==='installments'?Number($('installments').value):1,
+        paid:$('entryStatus').value==='paid',mode:$('installmentValueMode').value};
+}
+function refreshEntryOptions(){
+    const form=entryValues(), structural=structuralEdit(editing,form), parcel=form.repeat==='installments';
+    const recurring=!!editing&&editing.repeat!=='once';
+    const newPlan=!editing||structural;
+    $('repeatFields').hidden=false;
+    $('installmentField').hidden=!parcel;
+    $('installments').disabled=!parcel;
+    $('installmentValueField').hidden=!(parcel&&structural);
+    $('installmentValueMode').disabled=!(parcel&&structural);
+    $('editScope').hidden=!recurring;
+    $('editScopeOne').disabled=recurring&&structural;
+    if(recurring&&structural&&selectedScope('editScope')==='one')$('editScopeFuture').checked=true;
+    $('editScopeHint').textContent=recurring&&structural?
+      'Mudanças de frequência, quantidade, tipo ou mês criam uma nova sequência. A data informada será a primeira ocorrência. Escolha quais meses substituir; os anteriores são preservados na opção “Este mês e os próximos”.':
+      'A situação de pagamento é independente e será alterada apenas no mês selecionado.';
+    $('entryDateLabel').firstChild.textContent=structural?'Data inicial da nova sequência':'Data';
+    $('amountLabel').firstChild.textContent=parcel?(newPlan?(structural&&form.mode==='per'?'Valor de cada nova parcela (R$)':'Valor total (R$)'):'Valor desta parcela (R$)'):'Valor (R$)';
+    $('entryStatusLabel').textContent=editing&&recurring?'Situação no mês selecionado':'Situação';
+    $('entryStatus').options[1].textContent=form.kind==='income'?'Recebido':'Pago';
+    const statusAvailable=!recurring||!structural||scheduleContains(form.date,form.repeat,form.installments,editing.month);
+    $('entryStatus').disabled=!statusAvailable;
+    $('entryStatusHint').hidden=statusAvailable;
+    $('entryStatusHint').textContent='O mês selecionado não existe na nova sequência. Os pagamentos que ficarem fora dela serão informados na confirmação.';
+    const summary=$('installmentSummary');
+    summary.hidden=!parcel;
+    if(parcel){
+        const count=form.installments,validCount=Number.isInteger(count)&&count>=2&&count<=360;
+        if(!validCount)summary.textContent='Informe de 2 a 360 parcelas.';
+        else if(!Number.isSafeInteger(form.cents))summary.textContent=newPlan?'Informe o valor para conferir a nova sequência.':'O valor informado se refere à parcela selecionada.';
+        else if(!newPlan)summary.textContent='Parcela '+editing.part+' de '+editing.installments+'. O valor informado será aplicado ao período escolhido.';
+        else {
+            const t=structural&&form.mode==='per'?form.cents*count:form.cents;
+            if(!Number.isSafeInteger(t)||t>999999999999||t<count)summary.textContent='Valor total ou valor por parcela inválido.';
+            else {
+                const low=Math.floor(t/count),rem=t%count;
+                summary.textContent=count+' parcelas de '+formatMoney(low)+(rem?' a '+formatMoney(low+1):'')+' · Total: '+formatMoney(t)+'.'+(structural?' A quantidade começa na data inicial informada.':'');
+            }
+        }
     }
 }
-else {
-    if (!['once', 'monthly', 'installments'].includes(repeat) || !Number.isInteger(installments) || installments < 1 || installments > 360 || repeat === 'installments' && (installments < 2 || cents < installments)) {
-        errorForm('Informe de 2 a 360 parcelas, com pelo menos R$ 0,01 em cada.');
-        return;
-    }
-    if (repeat === 'installments' && monthIndex(ym(date)) + installments - 1 > monthIndex('9999-12')) {
-        errorForm('A data da última parcela ultrapassa o limite.');
-        return;
-    }
-    n.series.push({ id: typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2), kind: formKind, title, cents, date, notes, category, repeat, installments, changes: {} });
-} if (commit(n, editing ? (selectedScope('editScope') === 'one' ? 'Alteração salva somente neste mês.' : 'Alterações salvas no período escolhido.') : 'Lançamento salvo.')) {
-    $('entryDialog').close();
-    updateMonth(ym(date));
+function resetForm(){
+    $('entryForm').reset();$('deleteEntry').hidden=true;$('formError').hidden=true;
+    $('entryCategory').value='Sem categoria';$('entryStatus').value='pending';
+    $('installmentValueMode').value='total';$('repeat').value='once';$('installments').value='2';
+    $('editScopeOne').checked=true;
+    $('date').min='1900-01-01';$('date').max='9999-12-31';$('date').value=dateInMonth(current,+today().slice(8));
+    refreshMoneyPreview('amount');
 }
-else
-    errorForm('Não foi possível salvar. Verifique o armazenamento.'); });
-$('repeat').onchange = () => { const p = $('repeat').value === 'installments'; $('installmentField').hidden = !p; $('amountLabel').firstChild.textContent = p ? 'Valor total da compra (R$)' : 'Valor (R$)'; };
-$('newIncome').onclick = () => openNew('income');
-$('newExpense').onclick = () => openNew('expense');
+function openNew(k){
+    editing=null;resetForm();$('entryKind').value=k;
+    $('formTitle').textContent=k==='income'?'Nova entrada':'Nova saída';
+    refreshEntryOptions();$('entryDialog').showModal();$('title').focus();
+}
+function openEdit(x){
+    editing=x;resetForm();$('deleteEntry').hidden=false;
+    $('deleteEntryLabel').textContent=x.kind==='income'?'Excluir entrada':'Excluir despesa';
+    $('formTitle').textContent='Editar lançamento';$('entryKind').value=x.kind;
+    $('title').value=x.title;$('amount').value=editMoney(x.cents);$('date').value=x.date;
+    $('notes').value=x.notes;$('entryCategory').value=x.category;
+    $('repeat').value=x.repeat;$('installments').value=String(x.repeat==='installments'?x.installments:2);
+    $('installmentValueMode').value=x.repeat==='installments'?'per':'total';
+    $('entryStatus').value=x.paid?'paid':'pending';
+    refreshMoneyPreview('amount');refreshEntryOptions();$('entryDialog').showModal();
+}
+function errorForm(t){$('formError').textContent=t;$('formError').hidden=false;}
+$('entryForm').addEventListener('submit',ev=>{
+    ev.preventDefault();$('formError').hidden=true;
+    const form=entryValues(),x=editing,structural=structuralEdit(x,form),scope=x&&x.repeat!=='once'?selectedScope('editScope'):'all';
+    if(!Number.isSafeInteger(form.cents))return errorForm(MONEY_ERROR);
+    if(!form.title||!validDate(form.date)||!CATEGORIES.includes(form.category)||!['income','expense'].includes(form.kind)||!['once','monthly','installments'].includes(form.repeat))return errorForm('Confira o tipo, descrição, categoria, frequência e data.');
+    if(!structural&&form.repeat==='installments'&&x)form.mode='per';
+    if(!x)form.mode='total';
+    let next,result;
+    try {
+        next=clone();
+        const id=typeof crypto.randomUUID==='function'?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2);
+        result=buildScheduleEdit(next,x,form,scope,id);
+        if(!validData(next))throw Error('Os dados resultantes são inválidos ou excedem o limite. Nenhuma alteração foi realizada.');
+    } catch(e){return errorForm(e.message||'Não foi possível preparar a alteração.');}
+    const finish=()=>{
+        if(commit(next,x?'Lançamento atualizado.':'Lançamento salvo.')){
+            editing=null;$('entryDialog').close();updateMonth(ym(form.date));
+        }else errorForm('Não foi possível salvar. Verifique o armazenamento.');
+    };
+    if(structural){
+        const kind=form.kind==='income'?'Entrada':'Despesa';
+        const repeat=form.repeat==='once'?'Único':form.repeat==='monthly'?'Mensal':form.installments+' parcelas';
+        let msg=kind+' · '+form.title+'\nFrequência: '+repeat+'\nData inicial: '+form.date.split('-').reverse().join('/')+'\n';
+        if(form.repeat==='installments'){
+            const lo=Math.floor(result.total/form.installments),rem=result.total%form.installments;
+            msg+='Valor por parcela: '+formatMoney(lo)+(rem?' a '+formatMoney(lo+1):'')+'\nTotal: '+formatMoney(result.total)+'\n';
+        }else msg+='Valor: '+formatMoney(form.cents)+'\n';
+        if(x.repeat!=='once'){
+            msg+='\n'+(scope==='future'?'Somente o mês selecionado e os seguintes serão substituídos; meses anteriores permanecem como estão.':'Toda a sequência anterior será substituída, inclusive os meses anteriores.')+'\nOs ajustes e exclusões individuais do período substituído não serão reaplicados à nova sequência. Os pagamentos existentes serão mantidos quando houver ocorrência no mesmo mês.';
+            if(result.removedPaid)msg+='\nATENÇÃO: '+result.removedPaid+' pagamento(s) confirmado(s) não terão ocorrência correspondente na nova sequência e serão removidos do período substituído.';
+        }else msg+='\nO lançamento original será convertido. A situação de pagamento informada será aplicada à primeira ocorrência.';
+        showInfo('Confirmar alteração de frequência ou sequência?',msg,finish,'Aplicar alteração');
+    }else finish();
+});
+for(const id of ['entryKind','repeat','installments','installmentValueMode','date','editScopeOne','editScopeFuture','editScopeAll']){
+    $(id).addEventListener('change',refreshEntryOptions);
+}
+$('installments').addEventListener('input',refreshEntryOptions);
+$('amount').addEventListener('input',refreshEntryOptions);
+$('newIncome').onclick=()=>openNew('income');
+$('newExpense').onclick=()=>openNew('expense');
 $('closeDialog').onclick = $('cancel').onclick = () => $('entryDialog').close();
 $('deleteEntry').onclick = () => {
     if (!editing || !$('entryDialog').open) return;

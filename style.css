@@ -37,3 +37,6 @@ body{position:relative;isolation:isolate;min-height:100vh}.shell{max-width:520px
 
 /* 4.0.2: prévia monetária, sem máscara nem alteração da digitação */
 .money-preview{display:block;font-size:11px;line-height:1.4;color:var(--muted);margin-top:5px;font-weight:500}.money-preview.invalid{color:var(--pink-ink)}
+
+/* 4.0.3 — edição completa */
+#installmentSummary,#entryStatusHint{margin:6px 0 12px;line-height:1.45}#editScopeOne:disabled{opacity:.55}#entryStatus:disabled{opacity:.65}
