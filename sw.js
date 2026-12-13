@@ -1,6 +1,6 @@
 const PREFIX='mayfinancas-'+self.registration.scope+'-';
-const CACHE=PREFIX+'v3.0.1';
-const ASSETS=['./','./index.html','./style.css','./app.js','./manifest.webmanifest','./icons/pandinha.jpg','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-180.png'];
+const CACHE=PREFIX+'v3.0.2';
+const ASSETS=['./','./index.html','./style.css','./style.css?v=3.0.2','./app.js','./manifest.webmanifest','./icons/pandinha.jpg','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-180.png'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith(PREFIX)&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{const r=e.request,u=new URL(r.url),scope=new URL(self.registration.scope);if(r.method!=='GET'||u.origin!==scope.origin||!u.pathname.startsWith(scope.pathname))return;e.respondWith((async()=>{const cache=await caches.open(CACHE);if(r.mode==='navigate'){try{const res=await fetch(r);if(res.ok)await cache.put(r,res.clone());return res}catch{return (await cache.match(r))||(await cache.match(new URL('./index.html',scope).href))||new Response('Sem conexão',{status:503})}}const saved=await cache.match(r);if(saved)return saved;try{const res=await fetch(r);if(res.ok)await cache.put(r,res.clone());return res}catch{return new Response('Sem conexão',{status:503})}})());});
